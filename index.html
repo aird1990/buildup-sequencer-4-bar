@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>4 Bar Buildup Sequencer (Responsive)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1f2937;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4b5563;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #6b7280;
+        }
+
+        .step-active {
+            box-shadow: 0 0 10px currentColor;
+        }
+        .playing-step {
+            border-color: #ffffff !important;
+            transform: scale(1.1);
+            z-index: 10;
+        }
+        
+        /* グリッドの境界線定義 */
+        .measure-border {
+            border-right: 2px solid #9ca3af !important; /* gray-400 */
+        }
+        .beat-border {
+            border-right: 1px solid #6b7280 !important; /* gray-500 */
+        }
+        .step-border {
+            border-right: 1px solid #374151; /* gray-700 */
+        }
+
+        .drop-wait-zone {
+            background-color: #111827; 
+            opacity: 0.5;
+            background-image: repeating-linear-gradient(45deg, transparent, transparent 5px, #1f2937 5px, #1f2937 10px);
+        }
+
+        /* オートメーション用スタイル */
+        .automation-bar-container {
+            display: flex;
+            align-items: flex-end;
+            height: 100%;
+            background-color: #1f2937;
+            position: relative;
+        }
+        .automation-bar {
+            background-color: #a855f7; /* Purple-500 */
+            width: 100%;
+            transition: height 0.05s ease;
+            opacity: 0.6;
+            pointer-events: none; /* イベントは親コンテナまたはラッパーで受け取る */
+        }
+        .automation-step:hover .automation-bar {
+            opacity: 0.9;
+        }
+        .automation-step.playing-step .automation-bar {
+            background-color: #e879f9; /* Lighter Purple */
+            opacity: 1;
+            box-shadow: 0 0 8px #d946ef;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center p-2 sm:p-4 font-mono select-none">
+
+    <!-- ヘッダーエリア -->
+    <header class="w-full max-w-6xl mb-4 sm:mb-6 flex flex-col lg:flex-row justify-between items-center bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700 gap-4">
+        
+        <!-- タイトル -->
+        <div class="flex flex-col items-center lg:items-start">
+            <h1 class="text-xl md:text-2xl font-bold text-cyan-400 tracking-wider flex items-center gap-2">
+                BUILDUP<span class="text-white">SEQ</span>
+                <span class="text-xs bg-cyan-900 text-cyan-200 px-2 py-0.5 rounded border border-cyan-700">4 BAR</span>
+            </h1>
+            <p class="text-[10px] md:text-xs text-gray-500">Long Riser & Drop Generator</p>
+        </div>
+
+        <!-- メインコントロール (BPM, Vol, Play) -->
+        <div class="flex flex-wrap gap-4 sm:gap-6 items-center justify-center w-full lg:w-auto">
+            <!-- BPM コントロール -->
+            <div class="flex flex-col items-center">
+                <label class="text-xs text-gray-400 mb-1">BPM: <span id="bpmDisplay">128</span></label>
+                <input type="range" id="bpmInput" min="60" max="200" value="128" class="w-24 sm:w-32 accent-cyan-500 cursor-pointer">
+            </div>
+
+            <!-- 音量 コントロール -->
+            <div class="flex flex-col items-center">
+                <label class="text-xs text-gray-400 mb-1">Vol: <span id="volDisplay">80</span>%</label>
+                <input type="range" id="volInput" min="0" max="100" value="80" class="w-24 sm:w-32 accent-cyan-500 cursor-pointer">
+            </div>
+
+            <!-- Follow Toggle -->
+            <button id="followBtn" class="flex flex-col items-center justify-center w-12 h-12 rounded-full border border-cyan-700 bg-gray-800 hover:bg-gray-700 transition-all text-cyan-500 flex-shrink-0">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mb-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+                <span class="text-[9px] font-bold">FOLLOW</span>
+            </button>
+
+            <!-- 再生ボタン -->
+            <button id="playBtn" class="w-12 h-12 rounded-full bg-cyan-600 hover:bg-cyan-500 flex items-center justify-center transition-all shadow-lg shadow-cyan-900/50 flex-shrink-0">
+                <svg id="playIcon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <svg id="stopIcon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- サブコントロール (Select, Actions) -->
+        <div class="flex flex-wrap gap-2 items-center justify-center w-full lg:w-auto">
+            <!-- パターン選択 -->
+            <select id="patternSelect" class="bg-gray-700 text-white text-sm rounded px-3 py-2 border border-gray-600 hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500 w-full sm:w-auto max-w-full sm:max-w-[200px]">
+                <optgroup label="3 Bars + 2 Beats (14 Beats)">
+                    <option value="standard">Standard Build</option>
+                    <option value="snare_rush">Snare Rush</option>
+                    <option value="hype_percs">Hype Percs</option>
+                    <option value="kick_rush">Kick Rush</option>
+                    <option value="syncopated">Syncopated</option>
+                    <option value="breakbeat">Breakbeat Build</option>
+                    <option value="trance_drive">Trance Drive</option>
+                    <option value="stutter_stop">Stutter Stop</option>
+                    <option value="minimal_tech">Minimal Tech</option>
+                    <option value="chaos_fill">Chaos Fill</option>
+                </optgroup>
+                <optgroup label="3 Bars Only (12 Beats)">
+                    <option value="3bar_standard">3-Bar Standard</option>
+                    <option value="3bar_kick_fill">3-Bar Kick Fill</option>
+                    <option value="3bar_triplets">3-Bar Triplets</option>
+                    <option value="3bar_fakeout">3-Bar Fakeout</option>
+                    <option value="3bar_rising">3-Bar Rising</option>
+                </optgroup>
+                <optgroup label="4 Bars Full (16 Beats)">
+                    <option value="4bar_standard">4-Bar Standard</option>
+                    <option value="4bar_snare_roll">4-Bar Snare Roll</option>
+                    <option value="4bar_dutch">4-Bar Dutch Build</option>
+                    <option value="4bar_noise_riser">4-Bar Noise Riser</option>
+                    <option value="4bar_full_chaos">4-Bar Full Chaos</option>
+                </optgroup>
+            </select>
+            
+            <div class="flex gap-2 w-full sm:w-auto justify-center">
+                <button id="clearBtn" class="flex-1 sm:flex-none px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-sm transition text-gray-300">クリア</button>
+                <button id="downloadMidiBtn" class="flex-1 sm:flex-none px-4 py-2 bg-pink-600 hover:bg-pink-500 rounded text-sm font-bold shadow-lg shadow-pink-900/50 flex items-center justify-center gap-2 transition whitespace-nowrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    MIDI
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- シーケンサーグリッド -->
+    <main id="mainContainer" class="w-full max-w-6xl overflow-x-auto pb-4 scroll-smooth">
+        <div id="sequencerGrid" class="min-w-max">
+            <!-- ヘッダー行 (小節数表示) -->
+            <div class="flex mb-2 ml-24">
+                <div class="w-[384px] text-center text-xs text-gray-500 border-b border-gray-500 pb-1 mr-[2px]">BAR 1</div>
+                <div class="w-[384px] text-center text-xs text-gray-500 border-b border-gray-500 pb-1 mr-[2px]">BAR 2</div>
+                <div class="w-[384px] text-center text-xs text-gray-500 border-b border-gray-500 pb-1 mr-[2px]">BAR 3</div>
+                <div class="flex w-[384px]">
+                    <div class="w-[192px] text-center text-xs text-pink-400 border-b border-pink-700 pb-1">BAR 4 (Fill)</div>
+                    <div class="w-[192px] text-center text-xs text-gray-600 border-b border-dashed border-gray-700 pb-1"></div>
+                </div>
+            </div>
+
+            <!-- 音符グリッド（JS生成） -->
+            <div id="noteGrid"></div>
+
+            <!-- オートメーションレーン -->
+            <div class="flex items-center mt-4 border-t border-gray-700 pt-2">
+                <div class="w-24 text-xs font-bold text-purple-400 pl-2 flex-shrink-0 flex flex-col justify-center h-16">
+                    <span>Synth</span>
+                    <span>Cutoff</span>
+                </div>
+                <div id="automationGrid" class="flex h-16 bg-gray-800/50 rounded border border-gray-700 overflow-hidden cursor-crosshair">
+                    <!-- JS生成 -->
+                </div>
+            </div>
+        </div>
+    </main>
+    
+    <div class="mt-6 text-gray-500 text-xs max-w-2xl text-center px-4">
+        <p class="mb-1">※ 「Follow」ボタンをONにすると、再生位置に合わせて自動的にスクロールします。</p>
+        <p>※ Synth Cutoffレーンをドラッグして音色の変化を調整できます。</p>
+    </div>
+
+    <script>
+        // --- 設定定数 ---
+        const STEPS_PER_BEAT = 4;
+        const BEATS_PER_BAR = 4;
+        const FULL_BARS = 4;
+        const TOTAL_STEPS = FULL_BARS * BEATS_PER_BAR * STEPS_PER_BEAT;
+        
+        const INSTRUMENTS = [
+            { name: "Synth", color: "bg-purple-500", midiNote: 60, type: "synth" },
+            { name: "Op.Hat", color: "bg-orange-500", midiNote: 46, type: "drum" },
+            { name: "Cl.Hat", color: "bg-yellow-500", midiNote: 42, type: "drum" },
+            { name: "Snare", color: "bg-red-500", midiNote: 38, type: "drum" },
+            { name: "Kick", color: "bg-blue-500", midiNote: 36, type: "drum" }
+        ];
+
+        // --- 状態管理 ---
+        let state = {
+            grid: [],
+            automation: [], // 0.0 to 1.0 per step
+            bpm: 128,
+            volume: 0.8,
+            isPlaying: false,
+            isFollowing: true, // デフォルトで追従ON
+            currentStep: 0,
+            nextNoteTime: 0,
+            timerID: null,
+            lookahead: 25.0,
+            scheduleAheadTime: 0.1,
+            isDrawingAutomation: false
+        };
+
+        // 初期化
+        INSTRUMENTS.forEach(() => {
+            state.grid.push(new Array(TOTAL_STEPS).fill(false));
+        });
+        state.automation = new Array(TOTAL_STEPS).fill(0.5);
+
+        // --- パターンロジック ---
+        function clearGrid() {
+            state.grid = state.grid.map(row => row.fill(false));
+            state.automation.fill(0.0);
+        }
+
+        function loadPattern(type) {
+            clearGrid();
+            const synthIdx = 0;
+            const opHatIdx = 1;
+            const hatIdx = 2;
+            const snareIdx = 3;
+            const kickIdx = 4;
+
+            const fill = (inst, start, end, step) => {
+                for(let i=start; i<end; i+=step) state.grid[inst][i] = true;
+            };
+
+            // === 3 Bars + 2 Beats Patterns (Originals) ===
+            if (type === 'standard') {
+                fill(kickIdx, 0, 48, 4);
+                fill(hatIdx, 2, 32, 4);
+                fill(snareIdx, 32, 48, 2); 
+                fill(snareIdx, 48, 56, 1);
+                state.grid[opHatIdx][48] = true; 
+                fill(synthIdx, 0, 56, 4);
+                for(let i=0; i<56; i++) state.automation[i] = 0.2 + (0.8 * (i / 56));
+
+            } else if (type === 'snare_rush') {
+                state.grid[snareIdx][4] = true; state.grid[snareIdx][12] = true;
+                fill(snareIdx, 16, 32, 4);
+                fill(snareIdx, 32, 48, 2);
+                fill(snareIdx, 48, 56, 1);
+                fill(kickIdx, 0, 32, 4);
+                fill(synthIdx, 0, 56, 4);
+                for(let i=0; i<56; i++) state.automation[i] = Math.pow(i / 56, 2);
+
+            } else if (type === 'hype_percs') {
+                fill(kickIdx, 0, 32, 4);
+                fill(opHatIdx, 2, 32, 4);
+                [2, 5, 10, 13, 18, 21, 26, 29].forEach(s => state.grid[snareIdx][s] = true);
+                for(let i=32; i<48; i+=2) {
+                    state.grid[hatIdx][i] = true;
+                    state.grid[snareIdx][i+1] = true;
+                }
+                [48, 51, 54].forEach(s => {
+                    state.grid[kickIdx][s] = true;
+                    state.grid[opHatIdx][s] = true;
+                    state.grid[snareIdx][s] = true;
+                });
+                fill(synthIdx, 0, 56, 2);
+                for(let i=0; i<56; i++) state.automation[i] = 0.5 + (0.4 * Math.sin(i * 0.2));
+
+            } else if (type === 'kick_rush') {
+                fill(kickIdx, 0, 16, 4);
+                fill(kickIdx, 16, 32, 2);
+                fill(kickIdx, 32, 56, 1);
+                fill(snareIdx, 48, 56, 1);
+                state.grid[opHatIdx][48] = true;
+                fill(synthIdx, 0, 56, 1);
+                for(let i=0; i<56; i++) state.automation[i] = 0.1 + (0.9 * (i/56));
+
+            } else if (type === 'syncopated') {
+                const pattern332 = [0, 3, 6, 8, 11, 14];
+                [0, 16].forEach(offset => {
+                    pattern332.forEach(p => {
+                        state.grid[kickIdx][offset + p] = true;
+                        state.grid[hatIdx][offset + p] = true;
+                    });
+                     state.grid[snareIdx][offset + 4] = true;
+                     state.grid[snareIdx][offset + 12] = true;
+                });
+                for(let i=32; i<48; i+=2) {
+                    state.grid[kickIdx][i] = true;
+                    state.grid[snareIdx][i+1] = true;
+                }
+                [48, 49, 50, 52, 53, 54].forEach(s => state.grid[snareIdx][s] = true);
+                state.grid[kickIdx][48] = true; state.grid[kickIdx][52] = true;
+                state.grid[opHatIdx][48] = true;
+                fill(synthIdx, 0, 56, 2);
+                for(let i=0; i<56; i++) state.automation[i] = 0.4 + (0.5 * Math.sin(i * 0.1));
+
+            } else if (type === 'breakbeat') {
+                const breakKicks = [0, 6, 10, 16, 22, 26, 32, 36, 40, 42, 44, 46];
+                breakKicks.forEach(k => state.grid[kickIdx][k] = true);
+                [4, 12, 20, 28].forEach(s => state.grid[snareIdx][s] = true);
+                [9, 15, 25, 31].forEach(s => state.grid[hatIdx][s] = true);
+                fill(snareIdx, 48, 56, 1);
+                state.grid[opHatIdx][48] = true;
+                fill(synthIdx, 0, 56, 4);
+                for(let i=0; i<56; i++) state.automation[i] = 0.3 + (0.6 * Math.abs(Math.sin(i * 0.1)));
+
+            } else if (type === 'trance_drive') {
+                fill(kickIdx, 0, 48, 4);
+                fill(opHatIdx, 2, 48, 4);
+                fill(hatIdx, 0, 48, 2);
+                fill(snareIdx, 48, 56, 1);
+                fill(kickIdx, 48, 56, 1);
+                fill(synthIdx, 0, 56, 1);
+                for(let i=0; i<56; i++) state.automation[i] = 0.1 + (0.8 * (i/56));
+
+            } else if (type === 'stutter_stop') {
+                const bursts = [0, 1, 2, 3, 16, 17, 18, 19, 32, 33, 34, 35, 36, 37];
+                bursts.forEach(s => {
+                    state.grid[kickIdx][s] = true;
+                    state.grid[snareIdx][s] = true;
+                    state.grid[opHatIdx][s] = true;
+                    state.grid[synthIdx][s] = true;
+                });
+                fill(snareIdx, 48, 52, 1);
+                fill(kickIdx, 52, 56, 1);
+                for(let i=0; i<56; i++) {
+                    state.automation[i] = (i % 16 < 4) ? 1.0 : 0.0;
+                    if(i >= 48) state.automation[i] = 1.0;
+                }
+
+            } else if (type === 'minimal_tech') {
+                [0, 10, 16, 26, 32, 40].forEach(k => state.grid[kickIdx][k] = true);
+                [2, 5, 8, 11, 14, 18, 21, 24, 27, 30].forEach(h => state.grid[hatIdx][h] = true);
+                [3, 7, 12, 19, 23, 28, 35, 39, 43].forEach(s => state.grid[synthIdx][s] = true);
+                state.grid[snareIdx][48] = true;
+                state.grid[snareIdx][51] = true;
+                state.grid[snareIdx][54] = true;
+                for(let i=0; i<56; i++) state.automation[i] = Math.floor(i / 8) * 0.15;
+
+            } else if (type === 'chaos_fill') {
+                fill(kickIdx, 0, 32, 4);
+                for(let i=32; i<56; i++) {
+                    if (Math.random() > 0.3) state.grid[snareIdx][i] = true;
+                    if (Math.random() > 0.5) state.grid[hatIdx][i] = true;
+                    if (Math.random() > 0.7) state.grid[kickIdx][i] = true;
+                }
+                fill(synthIdx, 0, 56, 1);
+                for(let i=0; i<56; i++) state.automation[i] = Math.random();
+
+            // === 3 Bars Only Patterns (Stop at 48) ===
+            } else if (type === '3bar_standard') {
+                fill(kickIdx, 0, 32, 4);
+                fill(hatIdx, 2, 32, 4);
+                fill(snareIdx, 32, 40, 2);
+                fill(snareIdx, 40, 48, 1);
+                fill(synthIdx, 0, 48, 4);
+                for(let i=0; i<48; i++) state.automation[i] = i / 48;
+
+            } else if (type === '3bar_kick_fill') {
+                fill(kickIdx, 0, 16, 4); 
+                fill(kickIdx, 16, 32, 2);
+                fill(kickIdx, 32, 48, 1);
+                state.grid[opHatIdx][47] = true;
+                fill(synthIdx, 0, 48, 2);
+                for(let i=0; i<48; i++) state.automation[i] = 0.3 + (0.7 * (i/48));
+
+            } else if (type === '3bar_triplets') {
+                for(let i=0; i<48; i+=3) {
+                    state.grid[snareIdx][i] = true;
+                    state.grid[kickIdx][i] = true;
+                }
+                fill(hatIdx, 2, 48, 4);
+                fill(synthIdx, 0, 48, 3);
+                for(let i=0; i<48; i++) state.automation[i] = 0.2 + (0.6 * Math.sin(i * 0.3));
+
+            } else if (type === '3bar_fakeout') {
+                fill(kickIdx, 0, 32, 4);
+                fill(snareIdx, 16, 44, 2);
+                fill(opHatIdx, 0, 44, 4);
+                fill(synthIdx, 0, 44, 1);
+                state.grid[snareIdx][43] = true; 
+                state.grid[opHatIdx][43] = true;
+                for(let i=0; i<44; i++) state.automation[i] = 0.5 + (0.5 * (i/44));
+                for(let i=44; i<48; i++) state.automation[i] = 0.0;
+
+            } else if (type === '3bar_rising') {
+                fill(synthIdx, 0, 48, 1);
+                fill(kickIdx, 0, 48, 16); 
+                fill(hatIdx, 0, 48, 4);
+                fill(snareIdx, 40, 48, 1);
+                for(let i=0; i<48; i++) state.automation[i] = Math.pow(i/48, 3);
+            
+            // === 4 Bars Full Patterns (up to 64) ===
+            } else if (type === '4bar_standard') {
+                fill(kickIdx, 0, 48, 4); // Kick 1-3
+                fill(hatIdx, 2, 48, 4);  // Hat 1-3
+                fill(snareIdx, 32, 48, 2); // Snare 8ths
+                fill(snareIdx, 48, 64, 1); // Snare 16ths
+                fill(synthIdx, 0, 64, 4);
+                for(let i=0; i<64; i++) state.automation[i] = i/64;
+
+            } else if (type === '4bar_snare_roll') {
+                fill(snareIdx, 0, 16, 4);  // 1/4
+                fill(snareIdx, 16, 32, 2); // 1/8
+                fill(snareIdx, 32, 64, 1); // 1/16 (2 bars)
+                fill(kickIdx, 48, 64, 1);  // Add kick for intensity
+                state.grid[opHatIdx][0] = true;
+                fill(synthIdx, 0, 64, 1);
+                for(let i=0; i<64; i++) state.automation[i] = Math.pow(i/64, 2);
+
+            } else if (type === '4bar_dutch') {
+                // High energy Dutch House build
+                fill(kickIdx, 0, 64, 4); // Kick on beat
+                fill(snareIdx, 4, 64, 8); // Snare on backbeat (Clap)
+                fill(hatIdx, 2, 64, 4);   // Offbeat hat
+                fill(synthIdx, 0, 64, 2); // Synth 8ths
+                // Fill at end
+                fill(snareIdx, 56, 64, 1);
+                for(let i=0; i<64; i++) state.automation[i] = 0.4 + (0.6 * (i/64));
+
+            } else if (type === '4bar_noise_riser') {
+                // Minimal drums, just riser
+                state.grid[kickIdx][0] = true;
+                fill(hatIdx, 0, 64, 2); // Fast hats
+                fill(synthIdx, 0, 64, 1); // Riser
+                fill(snareIdx, 48, 64, 2); // Build end
+                for(let i=0; i<64; i++) state.automation[i] = i/64;
+
+            } else if (type === '4bar_full_chaos') {
+                // Starts normal, ends crazy
+                fill(kickIdx, 0, 32, 4);
+                fill(snareIdx, 16, 32, 4);
+                // Chaos part
+                for(let i=32; i<64; i++) {
+                   if(Math.random() > 0.4) state.grid[kickIdx][i] = true;
+                   if(Math.random() > 0.4) state.grid[snareIdx][i] = true;
+                   if(Math.random() > 0.4) state.grid[hatIdx][i] = true;
+                }
+                fill(synthIdx, 0, 64, 1);
+                for(let i=0; i<64; i++) state.automation[i] = Math.random();
+            }
+        }
+        
+        loadPattern('standard');
+
+        // --- Audio Context ---
+        let audioCtx;
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // --- 音源合成 ---
+        function playSound(instrument, time) {
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            const masterGain = audioCtx.createGain();
+            
+            masterGain.gain.value = state.volume;
+            gainNode.connect(masterGain);
+            masterGain.connect(audioCtx.destination);
+
+            if (instrument.name === "Kick") {
+                osc.connect(gainNode);
+                osc.frequency.setValueAtTime(180, time);
+                osc.frequency.exponentialRampToValueAtTime(50, time + 0.1);
+                gainNode.gain.setValueAtTime(1.0, time);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.3);
+                osc.start(time);
+                osc.stop(time + 0.3);
+
+            } else if (instrument.name === "Snare") {
+                const bufferSize = audioCtx.sampleRate * 0.5;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = "highpass";
+                filter.frequency.value = 1000;
+                
+                noise.connect(filter);
+                filter.connect(gainNode);
+                
+                gainNode.gain.setValueAtTime(0.7, time);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, time + 0.2);
+                noise.start(time);
+                noise.stop(time + 0.2);
+
+            } else if (instrument.name === "Cl.Hat" || instrument.name === "Op.Hat") {
+                const bufferSize = audioCtx.sampleRate * 0.5;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = "highpass";
+                filter.frequency.value = 5000;
+                
+                noise.connect(filter);
+                filter.connect(gainNode);
+                
+                const duration = instrument.name === "Cl.Hat" ? 0.05 : 0.3;
+                gainNode.gain.setValueAtTime(0.4, time);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, time + duration);
+                noise.start(time);
+                noise.stop(time + duration);
+
+            } else if (instrument.name === "Synth") {
+                osc.type = "sawtooth";
+                osc.frequency.setValueAtTime(261.63, time); // C3
+                
+                const autoVal = state.automation[state.currentStep];
+                
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = "lowpass";
+                
+                const minFreq = 100;
+                const maxFreq = 10000;
+                const targetFreq = minFreq + (maxFreq - minFreq) * (autoVal * autoVal);
+                
+                filter.frequency.setValueAtTime(targetFreq, time);
+                filter.frequency.exponentialRampToValueAtTime(Math.max(minFreq, targetFreq * 0.8), time + 0.2);
+                
+                osc.connect(filter);
+                filter.connect(gainNode);
+                
+                gainNode.gain.setValueAtTime(0.3, time);
+                gainNode.gain.linearRampToValueAtTime(0, time + 0.2);
+                
+                osc.start(time);
+                osc.stop(time + 0.2);
+            }
+        }
+
+        // --- シーケンサーロジック ---
+        function nextNote() {
+            const secondsPerBeat = 60.0 / state.bpm;
+            const secondsPerStep = secondsPerBeat / 4;
+            state.nextNoteTime += secondsPerStep;
+            
+            state.currentStep++;
+            if (state.currentStep === TOTAL_STEPS) {
+                state.currentStep = 0;
+            }
+        }
+
+        function scheduleNote(stepNumber, time) {
+            requestAnimationFrame(() => drawPlayhead(stepNumber));
+
+            state.grid.forEach((row, instrumentIndex) => {
+                if (row[stepNumber]) {
+                    playSound(INSTRUMENTS[instrumentIndex], time);
+                }
+            });
+        }
+
+        function scheduler() {
+            while (state.nextNoteTime < audioCtx.currentTime + state.scheduleAheadTime) {
+                scheduleNote(state.currentStep, state.nextNoteTime);
+                nextNote();
+            }
+            state.timerID = window.setTimeout(scheduler, state.lookahead);
+        }
+
+        function play() {
+            if (!audioCtx) initAudio();
+            if (state.isPlaying) return;
+
+            state.isPlaying = true;
+            state.currentStep = 0;
+            state.nextNoteTime = audioCtx.currentTime + 0.05;
+            
+            document.getElementById('playIcon').classList.add('hidden');
+            document.getElementById('stopIcon').classList.remove('hidden');
+            
+            scheduler();
+        }
+
+        function stop() {
+            state.isPlaying = false;
+            window.clearTimeout(state.timerID);
+            
+            document.getElementById('playIcon').classList.remove('hidden');
+            document.getElementById('stopIcon').classList.add('hidden');
+            
+            const playingSteps = document.querySelectorAll('.playing-step');
+            playingSteps.forEach(el => el.classList.remove('playing-step'));
+        }
+
+        // --- UI 描画 & Follow Logic ---
+        function updateFollowBtn() {
+            const btn = document.getElementById('followBtn');
+            if(state.isFollowing) {
+                btn.classList.add('bg-cyan-900', 'border-cyan-500', 'text-cyan-300');
+                btn.classList.remove('bg-gray-800', 'border-cyan-700', 'text-cyan-500');
+            } else {
+                btn.classList.add('bg-gray-800', 'border-cyan-700', 'text-cyan-500');
+                btn.classList.remove('bg-cyan-900', 'border-cyan-500', 'text-cyan-300');
+            }
+        }
+
+        function initUI() {
+            initNoteGrid();
+            initAutomationGrid();
+            updateFollowBtn();
+        }
+
+        function initNoteGrid() {
+            const container = document.getElementById('noteGrid');
+            container.innerHTML = '';
+
+            INSTRUMENTS.forEach((inst, instIdx) => {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = "flex items-center mb-2";
+
+                const label = document.createElement('div');
+                label.className = "w-24 text-sm font-bold text-gray-300 pl-2 flex-shrink-0";
+                label.textContent = inst.name;
+                rowDiv.appendChild(label);
+
+                for (let i = 0; i < TOTAL_STEPS; i++) {
+                    const btn = document.createElement('div');
+                    
+                    let borderClass = "step-border"; 
+                    if ((i + 1) % 16 === 0) borderClass = "measure-border";
+                    else if ((i + 1) % 4 === 0) borderClass = "beat-border";
+
+                    const isDropWait = i >= 56;
+                    let bgClass = "bg-gray-800";
+                    if (isDropWait) bgClass = "drop-wait-zone";
+                    
+                    btn.className = `w-6 h-10 ${bgClass} ${borderClass} border-b border-gray-700 cursor-pointer transition-all duration-100 step-btn step-${i}`;
+                    btn.dataset.inst = instIdx;
+                    btn.dataset.step = i;
+
+                    if (state.grid[instIdx][i]) {
+                        btn.classList.add(inst.color, 'step-active');
+                    }
+
+                    btn.addEventListener('click', () => {
+                        state.grid[instIdx][i] = !state.grid[instIdx][i];
+                        if (state.grid[instIdx][i]) {
+                            btn.classList.add(inst.color, 'step-active');
+                            if(!state.isPlaying) initAudio();
+                            if(audioCtx) playSound(inst, audioCtx.currentTime);
+                        } else {
+                            btn.classList.remove(inst.color, 'step-active');
+                        }
+                    });
+
+                    rowDiv.appendChild(btn);
+                }
+                container.appendChild(rowDiv);
+            });
+        }
+
+        function initAutomationGrid() {
+            const container = document.getElementById('automationGrid');
+            container.innerHTML = '';
+
+            const handleDraw = (e) => {
+                if (!state.isDrawingAutomation && e.type !== 'mousedown') return;
+                
+                const rect = container.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                const el = document.elementFromPoint(e.clientX, e.clientY);
+                if (!el || !el.classList.contains('automation-touch-target')) return;
+                
+                const stepIndex = parseInt(el.dataset.step);
+                if (isNaN(stepIndex)) return;
+
+                const height = rect.height;
+                const relativeY = Math.max(0, Math.min(height, y));
+                const value = 1.0 - (relativeY / height);
+                
+                updateAutomationValue(stepIndex, value);
+            };
+
+            const startDraw = (e) => {
+                state.isDrawingAutomation = true;
+                handleDraw(e);
+            };
+
+            const endDraw = () => {
+                state.isDrawingAutomation = false;
+            };
+
+            container.addEventListener('mousedown', startDraw);
+            window.addEventListener('mousemove', handleDraw);
+            window.addEventListener('mouseup', endDraw);
+
+            for (let i = 0; i < TOTAL_STEPS; i++) {
+                const stepDiv = document.createElement('div');
+                
+                let borderClass = "step-border"; 
+                if ((i + 1) % 16 === 0) borderClass = "measure-border";
+                else if ((i + 1) % 4 === 0) borderClass = "beat-border";
+
+                const isDropWait = i >= 56;
+                let bgClass = "bg-transparent";
+                
+                stepDiv.className = `w-6 h-full ${bgClass} ${borderClass} relative automation-step auto-step-${i}`;
+                
+                const touchTarget = document.createElement('div');
+                touchTarget.className = "absolute inset-0 z-20 cursor-crosshair automation-touch-target";
+                touchTarget.dataset.step = i;
+                stepDiv.appendChild(touchTarget);
+
+                const barContainer = document.createElement('div');
+                barContainer.className = "automation-bar-container w-full px-[2px]";
+                
+                const bar = document.createElement('div');
+                bar.className = "automation-bar rounded-t-sm";
+                bar.id = `auto-bar-${i}`;
+                bar.style.height = `${state.automation[i] * 100}%`;
+                
+                barContainer.appendChild(bar);
+                stepDiv.appendChild(barContainer);
+                container.appendChild(stepDiv);
+            }
+        }
+
+        function updateAutomationValue(step, value) {
+            state.automation[step] = value;
+            const bar = document.getElementById(`auto-bar-${step}`);
+            if (bar) {
+                bar.style.height = `${value * 100}%`;
+            }
+        }
+
+        function drawPlayhead(step) {
+            const prevStep = step === 0 ? TOTAL_STEPS - 1 : step - 1;
+            document.querySelectorAll(`.step-${prevStep}`).forEach(el => el.classList.remove('playing-step'));
+            document.querySelectorAll(`.step-${step}`).forEach(el => el.classList.add('playing-step'));
+            
+            document.querySelector(`.auto-step-${prevStep}`)?.classList.remove('playing-step');
+            document.querySelector(`.auto-step-${step}`)?.classList.add('playing-step');
+
+            // --- Follow Playhead Logic ---
+            if (state.isFollowing) {
+                const container = document.getElementById('mainContainer');
+                // Target is usually the first element of that step
+                const targetEl = document.querySelector(`.step-${step}[data-inst="0"]`);
+                
+                if (container && targetEl) {
+                    // Center the playhead
+                    // ScrollLeft = TargetOffsetLeft - (ContainerWidth / 2) + (TargetWidth / 2)
+                    // Note: offsetLeft is relative to offsetParent. 
+                    // We need position relative to the scroll container.
+                    
+                    // Simple logic:
+                    const relativeLeft = targetEl.offsetLeft;
+                    const containerWidth = container.clientWidth;
+                    const targetWidth = targetEl.clientWidth;
+                    
+                    const scrollPos = relativeLeft - (containerWidth / 2) + (targetWidth / 2);
+                    
+                    container.scrollTo({
+                        left: scrollPos,
+                        behavior: 'smooth' 
+                    });
+                }
+            }
+        }
+
+        // --- イベントリスナー ---
+        document.getElementById('playBtn').addEventListener('click', () => {
+            if (state.isPlaying) stop();
+            else play();
+        });
+
+        document.getElementById('followBtn').addEventListener('click', () => {
+            state.isFollowing = !state.isFollowing;
+            updateFollowBtn();
+        });
+
+        document.getElementById('bpmInput').addEventListener('input', (e) => {
+            state.bpm = parseInt(e.target.value);
+            document.getElementById('bpmDisplay').innerText = state.bpm;
+        });
+
+        document.getElementById('volInput').addEventListener('input', (e) => {
+            state.volume = parseInt(e.target.value) / 100;
+            document.getElementById('volDisplay').innerText = e.target.value;
+        });
+
+        document.getElementById('clearBtn').addEventListener('click', () => {
+            state.grid = state.grid.map(row => row.fill(false));
+            state.automation.fill(0.0);
+            initUI();
+        });
+
+        document.getElementById('patternSelect').addEventListener('change', (e) => {
+            loadPattern(e.target.value);
+            initUI();
+        });
+
+        // --- MIDI 生成機能 ---
+        function generateMidi() {
+            function writeVarLen(value) {
+                const bytes = [];
+                let t = value;
+                if (t === 0) return [0];
+                while (t > 0) {
+                    bytes.push(t & 0x7F);
+                    t >>= 7;
+                }
+                for(let i=1; i<bytes.length; i++) bytes[i] |= 0x80;
+                return bytes.reverse();
+            }
+
+            const ticksPerBeat = 480;
+            const microSecondsPerBeat = Math.round(60000000 / state.bpm);
+            
+            const header = [
+                0x4D, 0x54, 0x68, 0x64, 
+                0x00, 0x00, 0x00, 0x06,
+                0x00, 0x00, 
+                0x00, 0x01, 
+                (ticksPerBeat >> 8) & 0xFF, ticksPerBeat & 0xFF
+            ];
+
+            const trackEvents = [];
+            
+            trackEvents.push(0x00); 
+            trackEvents.push(0xFF, 0x51, 0x03);
+            trackEvents.push((microSecondsPerBeat >> 16) & 0xFF, (microSecondsPerBeat >> 8) & 0xFF, microSecondsPerBeat & 0xFF);
+
+            let events = [];
+            const ticksPerStep = ticksPerBeat / 4;
+
+            for (let step = 0; step < TOTAL_STEPS; step++) {
+                const startTime = step * ticksPerStep;
+                const duration = ticksPerStep - 10;
+                
+                INSTRUMENTS.forEach((inst, idx) => {
+                    if (state.grid[idx][step]) {
+                        const channel = inst.type === 'drum' ? 9 : 0;
+                        events.push({ tick: startTime, status: 0x90 | channel, note: inst.midiNote, velocity: 100 });
+                        events.push({ tick: startTime + duration, status: 0x80 | channel, note: inst.midiNote, velocity: 0 });
+                    }
+                });
+
+                const autoVal = state.automation[step];
+                const ccValue = Math.floor(autoVal * 127);
+                events.push({
+                    tick: startTime,
+                    status: 0xB0,
+                    note: 74,
+                    velocity: ccValue
+                });
+            }
+
+            events.sort((a, b) => a.tick - b.tick);
+
+            let lastTick = 0;
+            events.forEach(e => {
+                const delta = e.tick - lastTick;
+                const deltaBytes = writeVarLen(delta);
+                deltaBytes.forEach(b => trackEvents.push(b));
+                
+                if ((e.status & 0xF0) === 0xB0) {
+                    trackEvents.push(e.status, e.note, e.velocity);
+                } else {
+                    trackEvents.push(e.status, e.note, e.velocity);
+                }
+                
+                lastTick = e.tick;
+            });
+
+            trackEvents.push(0x00, 0xFF, 0x2F, 0x00);
+
+            const trackHeader = [0x4D, 0x54, 0x72, 0x6B];
+            const trackLen = trackEvents.length;
+            trackHeader.push((trackLen >> 24) & 0xFF, (trackLen >> 16) & 0xFF, (trackLen >> 8) & 0xFF, trackLen & 0xFF);
+
+            const fileData = new Uint8Array([...header, ...trackHeader, ...trackEvents]);
+            
+            const blob = new Blob([fileData], { type: 'audio/midi' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `buildup_filter_${state.bpm}bpm.mid`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        document.getElementById('downloadMidiBtn').addEventListener('click', generateMidi);
+
+        initUI();
+    </script>
+</body>
+</html>
